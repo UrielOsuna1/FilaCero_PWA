@@ -1,0 +1,17 @@
+{
+  "name": "filacero-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FilaCero: PWA conectada a FilaCero.Api (.NET) y PostgreSQL mediante un adaptador Node.js",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check server/index.mjs && node --check server/api-client.mjs && node --check server/accounts.mjs && node --check server/appointments.mjs && node --check web/app.js && node --check web/sw.js && node --check web/folio.js && node --check web/qr.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {}
+}

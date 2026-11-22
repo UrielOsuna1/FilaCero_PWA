@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "FilaCero · Agenda de citas",
+  "short_name": "FilaCero",
+  "description": "Prototipo de agenda de citas con roles de paciente y administrador",
+  "start_url": "/#/inicio",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#0a8588",
+  "lang": "es-MX",
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

@@ -1,0 +1,104 @@
+// Adaptador de la PWA existente a los endpoints reales de FilaCero.Api (.NET).
+// La base de datos se consulta ÚNICAMENTE desde .NET; este servidor no persiste pacientes.
+// En Railway usar API_BASE_URL del servicio; si no se define, usar la API publicada de FilaCero.
+// En desarrollo, el valor local del .env puede sustituir la dirección predeterminada.
+export function apiBaseUrl(value = process.env.API_BASE_URL || (
+  process.env.NODE_ENV === 'production'
+    ? 'https://filacero-api-production.up.railway.app'
+    : 'http://localhost:5138'
+)) {
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw new Error('API_BASE_URL debe ser una dirección http(s) válida, sin credenciales.');
+  return url.origin + url.pathname.replace(/\/$/, '');
+}
+
+export class ApiError extends Error {
+  constructor(message, status = 502, fields = undefined) { super(message); this.status = status; this.fields = fields; }
+}
+
+export function normalizeUser(user) {
+  if (!user) return null;
+  return {id: user.id, fullName: user.nombreCompleto ?? user.nombre, email: user.correo, role: user.rol};
+}
+
+export function normalizeTriage(t) {
+  if (!t) return null;
+  return {
+    level: t.nivel || 'Pendiente de revisión', color: t.color || 'neutro',
+    title: t.titulo || 'Cuestionario recibido',
+    message: t.mensaje || 'Tus respuestas se guardaron correctamente. El personal autorizado realizará cualquier valoración.',
+    reviewed: Boolean(t.revisado),
+    answers: {
+      chestPain: Boolean(t.dolorPecho), breathingDifficulty: Boolean(t.dificultadRespiratoria),
+      unconscious: Boolean(t.inconsciente), fever: Boolean(t.fiebre),
+      severePain: Boolean(t.dolorIntenso), dizziness: Boolean(t.mareo),
+      systolic: t.presionSistolica ?? null, diastolic: t.presionDiastolica ?? null,
+      description: t.descripcion || ''
+    }
+  };
+}
+
+export const shortTime = value => String(value || '').slice(0, 5);
+export function normalizeAppointment(c, user = null) {
+  return {
+    id: c.id, folio: `FC-${String(c.id).slice(0, 8).toUpperCase()}`,
+    userId: user?.id || null, patientName: user?.fullName || '', patientEmail: user?.email || '',
+    branchId: c.sucursalId, branchName: c.sucursalNombre, date: c.fecha,
+    time: shortTime(c.hora), status: c.estadoRegistro === 'EnProceso' ? 'En proceso' : c.estadoRegistro,
+    createdAt: c.creadaEn, triage: normalizeTriage(c.triaje)
+  };
+}
+export function normalizeAdmin(c) {
+  return {
+    id: c.id, folio: `FC-${String(c.id).slice(0, 8).toUpperCase()}`,
+    patientName: c.paciente, patientEmail: c.correo, branchName: c.sucursal,
+    date: c.fecha, time: shortTime(c.hora),
+    status: (c.estado ?? c.estadoRegistro) === 'EnProceso' ? 'En proceso' : (c.estado ?? c.estadoRegistro),
+    hasTriage: Boolean(c.tieneTriaje || c.triaje), triage: normalizeTriage(c.triaje)
+  };
+}
+export function toTriageRequest(body) {
+  const optionalInt = val => val === '' || val == null ? null : Number(val);
+  return {
+    dolorPecho: body.chestPain === true,
+    dificultadRespiratoria: body.breathingDifficulty === true,
+    inconsciente: body.unconscious === true,
+    fiebre: body.fever === true,
+    dolorIntenso: body.severePain === true,
+    mareo: body.dizziness === true,
+    presionSistolica: optionalInt(body.systolic),
+    presionDiastolica: optionalInt(body.diastolic),
+    descripcion: body.description || ''
+  };
+}
+export function mapsSearch(lat, lng) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`clínicas médicas cerca de ${lat},${lng}`)}`;
+}
+
+export function createApiClient(baseUrl = apiBaseUrl()) {
+  return async function request(endpoint, {method = 'GET', body, token} = {}) {
+    let response;
+    try {
+      response = await fetch(`${baseUrl}${endpoint}`, {
+        method, signal: AbortSignal.timeout(12000),
+        headers: {Accept: 'application/json', ...(body !== undefined ? {'Content-Type': 'application/json'} : {}),
+          ...(token ? {Authorization: `Bearer ${token}`} : {})},
+        ...(body !== undefined ? {body: JSON.stringify(body)} : {})
+      });
+    } catch (err) {
+      throw new ApiError(err.name === 'TimeoutError'
+        ? 'La API tardó demasiado en responder.'
+        : 'No fue posible conectar con FilaCero.Api. Verifica que esté ejecutándose y que API_BASE_URL sea correcta.', 502);
+    }
+    let value = null;
+    try { value = await response.json(); } catch { /* HTTP vacío o respuesta no JSON */ }
+    if (!response.ok) {
+      const message = value?.mensaje || value?.title || value?.error || `La API respondió HTTP ${response.status}.`;
+      // No devolver detalles de errores 5xx internos de la API al navegador.
+      throw new ApiError(response.status >= 500 ? 'La API no pudo completar la operación. Revisa su consola.' : message,
+        response.status, value?.errors);
+    }
+    return value;
+  };
+}
