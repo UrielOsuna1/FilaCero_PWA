@@ -100,7 +100,7 @@ function mockDotnetApi() {
   return server;
 }
 async function boot(port,apiPort){
-  const child=spawn(process.execPath,['server/index.mjs'],{cwd:new URL('..',import.meta.url).pathname,
+  const child=spawn(process.execPath,['server/index.mjs'],{cwd:new URL('..',import.meta.url),
     env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:String(port),API_BASE_URL:`http://127.0.0.1:${apiPort}`},stdio:'ignore'});
   for(let i=0;i<100;i++){
     if(child.exitCode!=null)throw new Error('La PWA se cerró.');

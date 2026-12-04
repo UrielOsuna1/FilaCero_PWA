@@ -24,6 +24,29 @@ const icons={
 };
 const icon=(name,size=20)=>`<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.check}</svg>`;
 const state={user:null,branches:[],appointments:[],slots:[],branchId:'',date:'',time:'',config:null,loading:true,busy:false,slotLoading:false,places:null,placesBusy:false,adminFilter:'Todas',adminBranch:'todas',adminSelected:null,adminDetails:null,mobileMenu:false};
+const sessionProfileKey='filacero.session-profile';
+try { state.user=JSON.parse(sessionStorage.getItem(sessionProfileKey)); } catch { /* Storage unavailable. */ }
+function setSessionProfile(user){
+ state.user=user;
+ try{
+  if(user)sessionStorage.setItem(sessionProfileKey,JSON.stringify(user));
+  else sessionStorage.removeItem(sessionProfileKey);
+ }catch { /* The active session still works without storage. */ }
+}
+const registrationKey='filacero.registration';
+let registration={data:{},pending:false,attempted:false};
+let registrationStorageAvailable=true;
+try {
+ const saved=sessionStorage.getItem(registrationKey);
+ if(saved)registration=JSON.parse(saved);
+} catch { registrationStorageAvailable=false; }
+function saveRegistration(next){
+ registration=next;
+ try {
+  if(Object.keys(next.data).length)sessionStorage.setItem(registrationKey,JSON.stringify(next));
+  else sessionStorage.removeItem(registrationKey);
+ } catch { registrationStorageAvailable=false; }
+}
 const localDay=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/Hermosillo'}).format(new Date());
 const daysFrom=(base,offset)=>new Date(Date.parse(`${base}T00:00:00Z`)+86400000*offset).toISOString().slice(0,10);
 const dateText=v=>{try{return new Date(v+'T12:00:00Z').toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});}catch{return v;}};
@@ -34,7 +57,7 @@ function toast(msg,type='ok') {const area=$('#notifications');if(!area)return;co
 async function api(url,options={}){
   const res=await fetch(url,{credentials:'same-origin',...options,headers:{...(options.body?{'Content-Type':'application/json'}:{}),...options.headers}});
   let data;try{data=await res.json();}catch{data={};}
-  if(!res.ok){const err=new Error(data.error||`Error HTTP ${res.status}`);err.fields=data.fields;throw err;}
+  if(!res.ok){const err=new Error(data.error||`Error HTTP ${res.status}`);err.status=res.status;err.fields=data.fields;throw err;}
   return data;
 }
 
@@ -60,14 +83,18 @@ function alert(text,variant='info'){return `<div class="alert ${variant}">${icon
 function field(name,label,type='text',attr='',value=''){return `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${attr}/></label>`;}
 function auth(){
  const register=route()==='registro',title=register?'Crea tu cuenta':'Bienvenido de nuevo';
+ const draft=register?registration.data:{};
+ const pending=register&&registration.pending;
  return `<div class="auth-wrap"><div class="auth-promo"><a href="#/login" class="brand">${brand()}</a><div class="promo-content"><span class="eyebrow light">TU SALUD, MEJOR ORGANIZADA</span><h1>Una cita sencilla.<br/><em>Menos tiempo de espera.</em></h1><p>Consulta horarios disponibles, selecciona una sucursal y administra tus citas en un mismo lugar.</p><div class="promo-features"><div>${icon('calendar',18)} Agenda en minutos</div><div>${icon('clock',18)} Horarios en tiempo real</div><div>${icon('pin',18)} Elige dónde acudir</div></div></div><span class="promo-foot">Prototipo de demostración · No usar datos reales</span></div>
  <div class="auth-panel"><div class="auth-card"><div class="auth-overline">${register?'REGISTRO DE PACIENTES':'ACCESO A FILACERO'}</div><h2>${title}</h2><p class="muted">${register?'Regístrate para poder agendar tu primera cita.':'Ingresa con tu correo electrónico y contraseña.'}</p>
  <div class="auth-switch"><a class="${!register?'active':''}" href="#/login">Iniciar sesión</a><a class="${register?'active':''}" href="#/registro">Crear cuenta</a></div>
  <form id="${register?'register-form':'login-form'}" class="form-stack">
- ${register?`${field('fullName','Nombre y apellidos','text','autocomplete="name" minlength="5" maxlength="100" required')}${field('phone','Teléfono (opcional)','tel','inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 dígitos"')}`:''}
- ${field('email','Correo electrónico','email','autocomplete="email" required placeholder="correo@ejemplo.com"')}
- ${field('password','Contraseña','password',`autocomplete="${register?'new-password':'current-password'}" minlength="8" required placeholder="Mínimo 8 caracteres"`)}
- <button class="btn btn-primary btn-full" type="submit" ${state.busy?'disabled':''}>${register?'Crear cuenta':'Ingresar'} ${icon('arrow',17)}</button></form>
+ ${register?`${field('fullName','Nombre y apellidos','text',`autocomplete="name" minlength="5" maxlength="100" required ${pending?'readonly':''}`,draft.fullName)}${field('phone','Teléfono (opcional)','tel',`inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 dígitos" ${pending?'readonly':''}`,draft.phone)}`:''}
+ ${field('email','Correo electrónico','email',`autocomplete="email" required placeholder="correo@ejemplo.com" ${pending?'readonly':''}`,draft.email)}
+ ${field('password','Contraseña','password',`autocomplete="${register?'new-password':'current-password'}" minlength="8" required placeholder="Mínimo 8 caracteres" ${pending?'readonly':''}`,draft.password)}
+ <button class="btn btn-primary btn-full" type="submit" ${state.busy||pending?'disabled':''}>${register?'Crear cuenta':'Ingresar'} ${icon('arrow',17)}</button>
+ ${pending?`<p class="muted" role="status">${state.busy?'Enviando registro…':'Registro pendiente. Se enviará cuando vuelva la conexión.'}</p><button id="edit-registration" class="btn btn-secondary" type="button" ${state.busy?'disabled':''}>Editar datos</button>`:''}
+ ${register?`<p id="registration-storage" class="privacy-note" ${registrationStorageAvailable?'hidden':''}>El navegador no permite guardar el borrador al recargar.</p>`:''}</form>
  ${register?'<p class="privacy-note">Solo solicitamos nombre, correo, contraseña y teléfono opcional. No pedimos CURP ni número de seguro social.</p>':'<p class="privacy-note">¿Eres administrador? Ingresa aquí con tu cuenta administrativa configurada en el servidor.</p>'}
  </div></div></div>`;
 }
@@ -162,8 +189,10 @@ const view =
  document.title=`${state.user.role==='admin'?'Administración':r==='agendar'?'Agendar cita':r==='citas'?'Mis citas':(r==='folio'||r.startsWith('folio/'))?'Consultar folio':'FilaCero'} · FilaCero`;
 }
 async function refresh(){
- const response=await api(state.user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine');
- state.appointments=response.appointments;render();
+ const user=state.user;
+ if(!user)return;
+ const response=await api(user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine');
+ if(state.user===user){state.appointments=response.appointments;render();}
 }
 async function loadSlots(){
  if(!state.branchId||!state.date)return;
@@ -172,13 +201,59 @@ async function loadSlots(){
  catch(err){state.slots=[];e(err.message);}
  finally{state.slotLoading=false;render();}
 }
-async function authenticate(data,register){
- const result=await api(register?'/api/auth/register':'/api/auth/login',{method:'POST',body:JSON.stringify(data)});
- state.user=result.user;state.appointments=[];state.slots=[];state.adminSelected=null;
+async function openSession(user,message){
+ setSessionProfile(user);state.appointments=[];state.slots=[];state.adminSelected=null;
+ if(!state.branches.length){
+  try { state.branches=(await api('/api/branches')).branches; }
+  catch(err){ e(err.message); }
+ }
  state.date=localDay();state.branchId=state.branches[0]?.id||'';state.time='';
- await refresh();location.hash=`#/${state.user.role==='admin'?'admin':'inicio'}`;render();toast(register?'Cuenta creada. Ya puedes agendar tu cita.':'Sesión iniciada correctamente.');
+ location.hash=`#/${user.role==='admin'?'admin':'inicio'}`;render();toast(message);
+ try { await refresh(); }
+ catch(err){ e(err.message); }
 }
-async function logout(){await api('/api/auth/logout',{method:'POST',body:'{}'});state.user=null;state.appointments=[];state.places=null;state.adminSelected=null;state.adminDetails=null;state.mobileMenu=false;location.hash='#/login';render();toast('Sesión cerrada.');}
+async function authenticate(data){
+ const {user}=await api('/api/auth/login',{method:'POST',body:JSON.stringify(data)});
+ await openSession(user,'Sesión iniciada correctamente.');
+}
+let registrationRetry;
+async function sendRegistration(){
+ if(state.loading||state.user||!registration.pending||navigator.onLine===false)return;
+ clearTimeout(registrationRetry);
+ if(state.busy){
+  registrationRetry=setTimeout(sendRegistration,30000);
+  return;
+ }
+ state.busy=true;
+ const {data,attempted}=registration;
+ saveRegistration({...registration,attempted:true});
+ if(route()==='registro')render();
+ const post=(path,body)=>api(path,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ try {
+  let result;
+  try { result=await post('/api/auth/register',data); }
+  catch(err){
+   if(!attempted||err.status!==409)throw err;
+   // A previous request may have created the account before its response was lost.
+   try { result=await post('/api/auth/login',{email:data.email,password:data.password}); }
+   catch(loginError){ throw loginError.status===401||loginError.status===403?err:loginError; }
+  }
+  if(!result.user)throw new Error('No se recibió la confirmación del registro.');
+  saveRegistration({data:{},pending:false,attempted:false});
+  await openSession(result.user,'Cuenta creada. Ya puedes agendar tu cita.');
+ } catch(err){
+  if(!err.status||err.status>=500||[408,429].includes(err.status)){
+   registrationRetry=setTimeout(sendRegistration,30000);
+  }else{
+   saveRegistration({...registration,pending:false,attempted:false});
+   e(err.message);
+  }
+ } finally {
+  state.busy=false;
+  if(route()==='registro')render();
+ }
+}
+async function logout(){await api('/api/auth/logout',{method:'POST',body:'{}'});setSessionProfile(null);state.appointments=[];state.places=null;state.adminSelected=null;state.adminDetails=null;state.mobileMenu=false;location.hash='#/login';render();toast('Sesión cerrada.');}
 async function book(){if(!state.time)return;
  const result=await api('/api/appointments',{method:'POST',body:JSON.stringify({branchId:state.branchId,date:state.date,time:state.time})});
  state.appointments.unshift(result.appointment);state.time='';location.hash='#/citas';render();toast(`¡Cita ${result.appointment.folio} confirmada!`);
@@ -216,6 +291,12 @@ async function handleAction(btn){
  finally{state.busy=false;btn.disabled=false;}
 }
 document.addEventListener('click',async event=>{
+ if(event.target.id==='edit-registration'){
+  clearTimeout(registrationRetry);
+  saveRegistration({...registration,pending:false});
+  render();
+  return;
+ }
  const action=event.target.closest('[data-action]');if(action){event.preventDefault();await handleAction(action);return;}
  const branch=event.target.closest('[data-branch]');if(branch){state.branchId=branch.dataset.branch;await loadSlots();return;}
  const time=event.target.closest('[data-time]');if(time&&!time.disabled){state.time=time.dataset.time;render();return;}
@@ -229,6 +310,12 @@ document.addEventListener('change',async event=>{
  if(event.target.id==='admin-status'){state.adminFilter=event.target.value;render();}
  if(event.target.id==='admin-branch'){state.adminBranch=event.target.value;render();}
 });
+document.addEventListener('input',event=>{
+ const form=event.target.form;
+ if(form?.id!=='register-form'||registration.pending)return;
+ saveRegistration({data:Object.fromEntries(new FormData(form)),pending:false,attempted:false});
+ $('#registration-storage').hidden=registrationStorageAvailable;
+});
 document.addEventListener('submit',async event=>{
  const form=event.target;
  if(form.id==='folio-search-form'){
@@ -241,20 +328,65 @@ document.addEventListener('submit',async event=>{
   return;
  }
  if(!['register-form','login-form','triage-form'].includes(form.id))return;
- event.preventDefault();if(state.busy)return;state.busy=true;
+ event.preventDefault();if(state.busy)return;
+ if(form.id==='register-form'){
+  if(registration.pending)return;
+  saveRegistration({...registration,data:Object.fromEntries(new FormData(form)),pending:true});
+  render();
+  await sendRegistration();
+  return;
+ }
+ state.busy=true;
  const btn=form.querySelector('[type=submit]');if(btn)btn.disabled=true;
- try{if(form.id==='triage-form')await submitTriage(form);else await authenticate(Object.fromEntries(new FormData(form).entries()),form.id==='register-form');}
+ try{if(form.id==='triage-form')await submitTriage(form);else await authenticate(Object.fromEntries(new FormData(form).entries()));}
  catch(err){e(err.message);if(err.fields){const field=form.querySelector(`[name="${Object.keys(err.fields)[0]}"]`);field?.focus();}}
  finally{state.busy=false;if(btn)btn.disabled=false;}
 });
+window.addEventListener('online',async ()=>{
+ if(state.loading)return;
+ if(state.user)await syncSession();
+ await sendRegistration();
+});
 window.addEventListener('hashchange',()=>{state.mobileMenu=false;render();window.scrollTo(0,0);if(state.user?.role==='usuario'&&route()==='agendar'&&!state.slotLoading)loadSlots();else if(state.user&&(route()==='citas'||route()==='admin'||route()==='folio'||route().startsWith('folio/')))refresh().catch(err=>e(err.message));});
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.adminSelected){state.adminSelected=null;state.adminDetails=null;render();}});
-(async()=>{
+let syncingSession=false;
+async function syncSession(){
+ if(syncingSession||navigator.onLine===false)return;
+ syncingSession=true;
+ const previousUser=state.user;
  try{
-  const [config,me,branches]=await Promise.all([api('/api/config'),api('/api/auth/me'),api('/api/branches')]);
-  state.config=config;state.user=me.user;state.branches=branches.branches;state.date=localDay();state.branchId=state.branches[0]?.id||'';
-  if(state.user){const result=await api(state.user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine');state.appointments=result.appointments;}
- }catch(err){console.warn('FilaCero:',err);e('No fue posible conectar con el servidor.');}
- finally{state.loading=false;render();if(state.user?.role==='usuario'&&route()==='agendar')loadSlots();}
+  const options={signal:AbortSignal.timeout(15000),cache:'no-store'};
+  const [config,me,branches]=await Promise.allSettled([api('/api/config',options),api('/api/auth/me',options),api('/api/branches',options)]);
+  if(state.user!==previousUser)return;
+  if(me.status==='fulfilled'&&Object.hasOwn(me.value,'user')){
+   if(previousUser&&(me.value.user?.id!==previousUser.id||me.value.user?.role!==previousUser.role)){
+    state.appointments=[];state.slots=[];state.adminSelected=null;state.adminDetails=null;
+   }
+   setSessionProfile(me.value.user);
+  }
+  if(config.status==='fulfilled')state.config=config.value;
+  if(branches.status==='fulfilled'){
+   state.branches=branches.value.branches;
+   if(!state.branches.some(branch=>branch.id===state.branchId))state.branchId=state.branches[0]?.id||'';
+  }
+  if(state.user&&registration.pending&&state.user.email?.toLowerCase()===registration.data.email?.trim().toLowerCase())
+   saveRegistration({data:{},pending:false,attempted:false});
+  if([config,me,branches].some(result=>result.status==='rejected')&&!state.user&&!registration.pending&&route()!=='registro')
+   e('No fue posible conectar con el servidor.');
+ }finally{
+  syncingSession=false;
+  state.loading=false;
+  render();
+ }
+ if(state.user){
+  if(state.user.role==='usuario'&&route()==='agendar')void loadSlots();
+  try { await refresh(); } catch(err){ e(err.message); }
+ }
+}
+(async()=>{
+ state.date=localDay();
+ if(state.user||navigator.onLine===false){state.loading=false;render();}
+ await syncSession();
+ void sendRegistration();
  if('serviceWorker' in navigator){try{await navigator.serviceWorker.register('/sw.js');}catch(err){console.warn('PWA:',err);}}
 })();

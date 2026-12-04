@@ -33,7 +33,7 @@ test('configuración Railway: API pública por defecto y posibilidad de reemplaz
 test('producción: puerto dinámico, healthcheck y PWA sirven sin API disponible', {timeout: 10000}, async () => {
   const port = await freePort();
   const child = spawn(process.execPath, ['server/index.mjs'], {
-    cwd: new URL('..', import.meta.url).pathname,
+    cwd: new URL('..', import.meta.url),
     env: {...process.env, NODE_ENV:'production', PORT:String(port), HOST:'0.0.0.0', API_BASE_URL:'https://filacero-api-production.up.railway.app'},
     stdio:'ignore'
   });
