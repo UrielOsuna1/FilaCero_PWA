@@ -25,14 +25,32 @@ const icons={
 const icon=(name,size=20)=>`<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.check}</svg>`;
 const state={user:null,branches:[],appointments:[],slots:[],branchId:'',date:'',time:'',config:null,loading:true,busy:false,slotLoading:false,places:null,placesBusy:false,adminFilter:'Todas',adminBranch:'todas',adminSelected:null,adminDetails:null,mobileMenu:false};
 const sessionProfileKey='filacero.session-profile';
+const sessionFoliosKey='filacero.session-folios';
+let savedFolios=null;
 try { state.user=JSON.parse(sessionStorage.getItem(sessionProfileKey)); } catch { /* Storage unavailable. */ }
+try {
+ const saved=JSON.parse(sessionStorage.getItem(sessionFoliosKey));
+ if(state.user?.role==='usuario'&&saved?.userId===state.user.id&&Array.isArray(saved.appointments))
+  savedFolios=saved.appointments;
+} catch { /* Storage unavailable. */ }
 function setSessionProfile(user){
+ const clearFolios=!user||user.id!==state.user?.id||user.role!==state.user?.role;
+ if(clearFolios)savedFolios=null;
  state.user=user;
  try{
+  if(clearFolios)sessionStorage.removeItem(sessionFoliosKey);
   if(user)sessionStorage.setItem(sessionProfileKey,JSON.stringify(user));
   else sessionStorage.removeItem(sessionProfileKey);
  }catch { /* The active session still works without storage. */ }
 }
+function saveFolios(appointments=state.appointments){
+ if(state.user?.role!=='usuario')return;
+ savedFolios=appointments.map(({id,folio,branchName,date,time,status})=>({id,folio,branchName,date,time,status}));
+ try {
+  sessionStorage.setItem(sessionFoliosKey,JSON.stringify({userId:state.user.id,appointments:savedFolios}));
+ } catch { /* Folios remain available in this page. */ }
+}
+const folioAppointments=()=>savedFolios??state.appointments;
 const registrationKey='filacero.registration';
 let registration={data:{},pending:false,attempted:false};
 let registrationStorageAvailable=true;
@@ -174,7 +192,8 @@ const view =
   (r === 'folio' || r.startsWith('folio/')) ?
     folioPage({
       id: r.split('/')[1],
-      appointments: state.appointments,
+      appointments: folioAppointments(),
+      offline: navigator.onLine===false,
       esc,
       dateText,
       badge,
@@ -190,9 +209,13 @@ const view =
 }
 async function refresh(){
  const user=state.user;
- if(!user)return;
+ if(!user||navigator.onLine===false)return;
  const response=await api(user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine');
- if(state.user===user){state.appointments=response.appointments;render();}
+ if(state.user===user){
+  state.appointments=response.appointments;
+  saveFolios();
+  render();
+ }
 }
 async function loadSlots(){
  if(!state.branchId||!state.date)return;
@@ -256,11 +279,16 @@ async function sendRegistration(){
 async function logout(){await api('/api/auth/logout',{method:'POST',body:'{}'});setSessionProfile(null);state.appointments=[];state.places=null;state.adminSelected=null;state.adminDetails=null;state.mobileMenu=false;location.hash='#/login';render();toast('Sesión cerrada.');}
 async function book(){if(!state.time)return;
  const result=await api('/api/appointments',{method:'POST',body:JSON.stringify({branchId:state.branchId,date:state.date,time:state.time})});
+ saveFolios([result.appointment,...folioAppointments().filter(a=>a.id!==result.appointment.id)]);
  state.appointments.unshift(result.appointment);state.time='';location.hash='#/citas';render();toast(`¡Cita ${result.appointment.folio} confirmada!`);
 }
 async function cancelAppointment(id){
  if(!window.confirm('¿Seguro que deseas cancelar esta cita? El horario volverá a estar disponible.'))return;
- await api(`/api/appointments/${id}/cancel`,{method:'PATCH',body:'{}'});
+ const {appointment}=await api(`/api/appointments/${id}/cancel`,{method:'PATCH',body:'{}'});
+ const updateStatus=a=>a.id===id?{...a,status:appointment?.status??'Cancelada'}:a;
+ saveFolios(folioAppointments().map(updateStatus));
+ state.appointments=state.appointments.map(updateStatus);
+ render();
  await refresh();toast('Cita cancelada. El horario está nuevamente disponible.');
 }
 async function submitTriage(form){
@@ -322,7 +350,7 @@ document.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!state.user||state.user.role==='admin')return;
   const buscado=String(new FormData(form).get('folio')||'').trim().toUpperCase();
-  const cita=state.appointments.find(a=>String(a.folio||'').toUpperCase()===buscado);
+  const cita=folioAppointments().find(a=>String(a.folio||'').toUpperCase()===buscado);
   if(!cita){e('No se encontró ese folio entre tus citas.');return;}
   location.hash=`#/folio/${encodeURIComponent(cita.id)}`;
   return;
@@ -346,6 +374,9 @@ window.addEventListener('online',async ()=>{
  if(state.loading)return;
  if(state.user)await syncSession();
  await sendRegistration();
+});
+window.addEventListener('offline',()=>{
+ if(route()==='folio'||route().startsWith('folio/'))render();
 });
 window.addEventListener('hashchange',()=>{state.mobileMenu=false;render();window.scrollTo(0,0);if(state.user?.role==='usuario'&&route()==='agendar'&&!state.slotLoading)loadSlots();else if(state.user&&(route()==='citas'||route()==='admin'||route()==='folio'||route().startsWith('folio/')))refresh().catch(err=>e(err.message));});
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.adminSelected){state.adminSelected=null;state.adminDetails=null;render();}});

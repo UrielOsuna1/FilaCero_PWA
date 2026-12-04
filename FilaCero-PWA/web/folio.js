@@ -1,6 +1,6 @@
 import { qrSvg } from './qr.js';
 
-export function folioPage({ id = '', appointments = [], esc, dateText, badge, icon }) {
+export function folioPage({ id = '', appointments = [], offline = false, esc, dateText, badge, icon }) {
   const cita = appointments.find(a => String(a.id) === String(id));
 
   return `
@@ -12,6 +12,8 @@ export function folioPage({ id = '', appointments = [], esc, dateText, badge, ic
       </div>
       <a class="btn btn-secondary" href="#/citas">Volver a mis citas</a>
     </div>
+
+    ${offline ? '<p class="muted" role="status">Sin conexión. Puedes consultar los folios guardados. El estado de tu cita puede haber cambiado.</p>' : ''}
 
     <section class="panel folio-search-panel">
       <form id="folio-search-form" class="folio-form">
@@ -71,8 +73,10 @@ export function folioPage({ id = '', appointments = [], esc, dateText, badge, ic
       </section>
     ` : `
       <section class="panel folio-search-panel">
-        <p>Aún no tienes citas registradas.</p>
-        <a class="btn btn-primary" href="#/agendar">Agendar cita</a>
+        ${offline ? '<p>No hay folios guardados en esta sesión. Conéctate a internet para cargar tus citas.</p>' : `
+          <p>Aún no tienes citas registradas.</p>
+          <a class="btn btn-primary" href="#/agendar">Agendar cita</a>
+        `}
       </section>
     `}
   `;
