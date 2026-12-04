@@ -27,16 +27,32 @@ const state={user:null,branches:[],appointments:[],slots:[],branchId:'',date:'',
 const sessionProfileKey='filacero.session-profile';
 const sessionFoliosKey='filacero.session-folios';
 let savedFolios=null;
+let selectedFolioId='';
 try { state.user=JSON.parse(sessionStorage.getItem(sessionProfileKey)); } catch { /* Storage unavailable. */ }
-try {
- const saved=JSON.parse(sessionStorage.getItem(sessionFoliosKey));
- if(state.user?.role==='usuario'&&saved?.userId===state.user.id&&Array.isArray(saved.appointments))
-  savedFolios=saved.appointments;
-} catch { /* Storage unavailable. */ }
+function restoreFolios(){
+ if(state.user?.role!=='usuario')return;
+ for(const storageName of ['localStorage','sessionStorage']){
+  try{
+   const saved=JSON.parse(window[storageName].getItem(sessionFoliosKey));
+   if(saved?.userId!==state.user.id||!Array.isArray(saved.appointments))continue;
+   savedFolios=saved.appointments;
+   selectedFolioId=saved.selectedId??'';
+   return;
+  }catch { /* Try the other storage if available. */ }
+ }
+}
+restoreFolios();
 function setSessionProfile(user){
  const clearFolios=!user||user.id!==state.user?.id||user.role!==state.user?.role;
- if(clearFolios)savedFolios=null;
+ if(clearFolios){
+  savedFolios=null;
+  selectedFolioId='';
+  if(!user||state.user){
+   try { localStorage.removeItem(sessionFoliosKey); } catch { /* Storage unavailable. */ }
+  }
+ }
  state.user=user;
+ if(clearFolios)restoreFolios();
  try{
   if(clearFolios)sessionStorage.removeItem(sessionFoliosKey);
   if(user)sessionStorage.setItem(sessionProfileKey,JSON.stringify(user));
@@ -46,9 +62,14 @@ function setSessionProfile(user){
 function saveFolios(appointments=state.appointments){
  if(state.user?.role!=='usuario')return;
  savedFolios=appointments.map(({id,folio,branchName,date,time,status})=>({id,folio,branchName,date,time,status}));
- try {
-  sessionStorage.setItem(sessionFoliosKey,JSON.stringify({userId:state.user.id,appointments:savedFolios}));
- } catch { /* Folios remain available in this page. */ }
+ if(!savedFolios.some(a=>a.id===selectedFolioId))selectedFolioId='';
+ persistFolios();
+}
+function persistFolios(){
+ const saved=JSON.stringify({userId:state.user.id,appointments:folioAppointments(),selectedId:selectedFolioId});
+ for(const storageName of ['localStorage','sessionStorage']){
+  try { window[storageName].setItem(sessionFoliosKey,saved); } catch { /* Folios remain available in this page. */ }
+ }
 }
 const folioAppointments=()=>savedFolios??state.appointments;
 const registrationKey='filacero.registration';
@@ -184,6 +205,11 @@ function render(){
  if(state.loading){$('#app').innerHTML='<div class="loading-screen"><span class="brand-icon">'+icon('cross',28)+'</span><strong>Cargando FilaCero...</strong></div>';return;}
  if(!state.user){$('#app').innerHTML=auth();return;}
  let r=route();if(state.user.role==='admin'){if(r!=='admin'){location.hash='#/admin';r='admin';}} else if(r==='admin'||r==='login'||r==='registro'){location.hash='#/inicio';r='inicio';}
+ const folioId=r.startsWith('folio/')?r.split('/')[1]:selectedFolioId;
+ if(state.user.role==='usuario'&&r.startsWith('folio/')&&folioId!==selectedFolioId&&folioAppointments().some(a=>a.id===folioId)){
+  selectedFolioId=folioId;
+  persistFolios();
+ }
  
 const view =
   state.user.role === 'admin' ? admin() :
@@ -191,7 +217,7 @@ const view =
   r === 'citas' ? myAppointments() :
   (r === 'folio' || r.startsWith('folio/')) ?
     folioPage({
-      id: r.split('/')[1],
+      id: folioId,
       appointments: folioAppointments(),
       offline: navigator.onLine===false,
       esc,
@@ -231,7 +257,9 @@ async function openSession(user,message){
   catch(err){ e(err.message); }
  }
  state.date=localDay();state.branchId=state.branches[0]?.id||'';state.time='';
- location.hash=`#/${user.role==='admin'?'admin':'inicio'}`;render();toast(message);
+ if(user.role==='admin'||!(route()==='folio'||route().startsWith('folio/')))
+  location.hash=`#/${user.role==='admin'?'admin':'inicio'}`;
+ render();toast(message);
  try { await refresh(); }
  catch(err){ e(err.message); }
 }
