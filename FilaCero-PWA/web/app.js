@@ -28,6 +28,7 @@ const sessionProfileKey='filacero.session-profile';
 const sessionFoliosKey='filacero.session-folios';
 let savedFolios=null;
 let selectedFolioId='';
+let appointmentsCurrent=false;
 try { state.user=JSON.parse(sessionStorage.getItem(sessionProfileKey)); } catch { /* Storage unavailable. */ }
 function restoreFolios(){
  if(state.user?.role!=='usuario')return;
@@ -45,6 +46,7 @@ restoreFolios();
 function setSessionProfile(user){
  const clearFolios=!user||user.id!==state.user?.id||user.role!==state.user?.role;
  if(clearFolios){
+  appointmentsCurrent=false;
   savedFolios=null;
   selectedFolioId='';
   if(!user||state.user){
@@ -61,7 +63,9 @@ function setSessionProfile(user){
 }
 function saveFolios(appointments=state.appointments){
  if(state.user?.role!=='usuario')return;
- savedFolios=appointments.map(({id,folio,branchName,date,time,status})=>({id,folio,branchName,date,time,status}));
+ savedFolios=appointments.map(({id,folio,branchName,date,time,status,hasTriage,triage})=>({
+  id,folio,branchName,date,time,status,hasTriage:hasTriage??(triage===undefined?undefined:Boolean(triage))
+ }));
  if(!savedFolios.some(a=>a.id===selectedFolioId))selectedFolioId='';
  persistFolios();
 }
@@ -160,8 +164,13 @@ function booking(){
  ${alert('Los horarios se consultan directamente en la API según la sucursal seleccionada. No se garantiza atención médica real; utiliza datos de prueba.','warning')}`;
 }
 function myAppointments(){
- return `${heading('MIS CITAS','Historial de citas','Revisa el estado de tus citas y cancela las que ya no necesites.',`<a href="#/agendar" class="btn btn-primary">${icon('calendar',17)} Nueva cita</a>`)}
- <div class="panel appt-list">${state.appointments.length?state.appointments.map(a=>`<article class="appointment"><div class="app-date"><strong>${esc(a.date.slice(8))}</strong><small>${esc(new Date(a.date+'T12:00:00Z').toLocaleDateString('es-MX',{month:'short',timeZone:'UTC'}))}</small></div><div class="app-body"><div class="app-top"><h3>${esc(a.branchName)}</h3>${badge(a.status)}</div><p>${icon('clock',16)} ${esc(a.time)} h <span class="bullet">·</span> ${esc(dateText(a.date))}</p><small>Folio ${esc(a.folio)} · ${a.triage?'Cuestionario recibido':'Cuestionario pendiente (opcional)'}</small>
+ const offline=navigator.onLine===false;
+ const readOnly=offline||!appointmentsCurrent;
+ const appointments=readOnly?savedFolios:state.appointments;
+ const subtitle=readOnly?'Consulta el estado de tus citas.':'Revisa el estado de tus citas y cancela las que ya no necesites.';
+ return `${heading('MIS CITAS','Historial de citas',subtitle,readOnly?'':`<a href="#/agendar" class="btn btn-primary">${icon('calendar',17)} Nueva cita</a>`)}
+ ${readOnly&&appointments?alert(offline?'Sin conexión. Se muestra tu historial guardado en este dispositivo.':'Se muestra el último historial guardado en este dispositivo.'):''}
+ <div class="panel appt-list">${appointments?.length?appointments.map(a=>`<article class="appointment"><div class="app-date"><strong>${esc(a.date.slice(8))}</strong><small>${esc(new Date(a.date+'T12:00:00Z').toLocaleDateString('es-MX',{month:'short',timeZone:'UTC'}))}</small></div><div class="app-body"><div class="app-top"><h3>${esc(a.branchName)}</h3>${badge(a.status)}</div><p>${icon('clock',16)} ${esc(a.time)} h <span class="bullet">·</span> ${esc(dateText(a.date))}</p><small>Folio ${esc(a.folio)}${a.hasTriage||a.triage?' · Cuestionario recibido':a.hasTriage===false||!readOnly?' · Cuestionario pendiente (opcional)':''}</small>
 <div class="app-actions">
   <a
     class="btn btn-primary btn-small"
@@ -169,8 +178,8 @@ function myAppointments(){
   >
     ${icon('search', 16)} Consultar folio y QR
   </a>
-  ${a.status
-==='Agendada'?`<a class="btn btn-secondary btn-small" href="#/triaje/${esc(a.id)}">${a.triage?'Revisar / actualizar':'Completar'} triaje</a><button class="btn btn-danger-ghost btn-small" type="button" data-cancel="${esc(a.id)}">Cancelar cita</button>`:a.triage?'<span class="small-muted">Cuestionario registrado</span>':''}</div></div></article>`).join(''):`<div class="empty-state">${icon('calendar',38)}<h3>Aún no tienes citas</h3><p>Elige una sucursal y un horario para crear tu primera cita.</p><a class="btn btn-primary" href="#/agendar">Agendar ahora ${icon('arrow',16)}</a></div>`}</div>`;
+  ${!readOnly&&a.status
+==='Agendada'?`<a class="btn btn-secondary btn-small" href="#/triaje/${esc(a.id)}">${a.triage?'Revisar / actualizar':'Completar'} triaje</a><button class="btn btn-danger-ghost btn-small" type="button" data-cancel="${esc(a.id)}">Cancelar cita</button>`:!readOnly&&a.triage?'<span class="small-muted">Cuestionario registrado</span>':''}</div></div></article>`).join(''):`<div class="empty-state">${icon('calendar',38)}<h3>${appointments?'Aún no tienes citas':offline?'No hay un historial guardado':'Historial pendiente de cargar'}</h3>${readOnly?(appointments?'':'<p>Conéctate a internet para cargar tus citas.</p>'):`<p>Elige una sucursal y un horario para crear tu primera cita.</p><a class="btn btn-primary" href="#/agendar">Agendar ahora ${icon('arrow',16)}</a>`}</div>`}</div>`;
 }
 const QUESTIONS=[['chestPain','Dolor fuerte en el pecho'],['breathingDifficulty','Dificultad para respirar'],['unconscious','Pérdida de conciencia'],['fever','Fiebre'],['severePain','Dolor intenso'],['dizziness','Mareo']];
 function triagePage(id){
@@ -236,9 +245,19 @@ const view =
 async function refresh(){
  const user=state.user;
  if(!user||navigator.onLine===false)return;
- const response=await api(user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine');
+ let response;
+ try{
+  response=await api(user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine',{signal:AbortSignal.timeout(15000)});
+ }catch(err){
+  if(state.user===user&&user.role==='usuario'){
+   appointmentsCurrent=false;
+   if(route()==='citas')render();
+  }
+  throw err;
+ }
  if(state.user===user){
   state.appointments=response.appointments;
+  appointmentsCurrent=true;
   saveFolios();
   render();
  }
@@ -325,6 +344,7 @@ async function submitTriage(form){
  payload.systolic=v.get('systolic')||null;payload.diastolic=v.get('diastolic')||null;payload.description=v.get('description')||'';
  const result=await api(`/api/appointments/${id}/triage`,{method:'POST',body:JSON.stringify(payload)});
  state.appointments=state.appointments.map(a=>a.id===id?result.appointment:a);
+ saveFolios(folioAppointments().map(a=>a.id===id?result.appointment:a));
  render();toast('Cuestionario de triaje guardado.');
  // La API guarda las respuestas; no asignamos un nivel médico automáticamente.
 }
@@ -404,7 +424,8 @@ window.addEventListener('online',async ()=>{
  await sendRegistration();
 });
 window.addEventListener('offline',()=>{
- if(route()==='folio'||route().startsWith('folio/'))render();
+ appointmentsCurrent=false;
+ if(route()==='citas'||route()==='folio'||route().startsWith('folio/'))render();
 });
 window.addEventListener('hashchange',()=>{state.mobileMenu=false;render();window.scrollTo(0,0);if(state.user?.role==='usuario'&&route()==='agendar'&&!state.slotLoading)loadSlots();else if(state.user&&(route()==='citas'||route()==='admin'||route()==='folio'||route().startsWith('folio/')))refresh().catch(err=>e(err.message));});
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.adminSelected){state.adminSelected=null;state.adminDetails=null;render();}});

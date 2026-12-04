@@ -1,4 +1,4 @@
-const CACHE='filacero-shell-v10';
+const CACHE='filacero-shell-v11';
 const SHELL=['/','/index.html','/style.css','/app.js','/folio.js','/qr.js','/manifest.webmanifest','/icons/icon-192.png','/icons/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(Promise.all([caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('filacero-shell-')&&k!==CACHE).map(k=>caches.delete(k)))),self.clients.claim()])));
