@@ -145,6 +145,7 @@ test('PWA enlazada: roles, persistencia remota de citas/triaje, horario liberado
     assert.equal(reloaded.data.appointments[0].triage.answers.systolic,120);
     const list=await request('/api/admin/appointments',{cookie:admin.cookie});
     assert.equal(list.data.appointments.length,1);assert.equal(list.data.appointments[0].hasTriage,true);
+    assert.equal(list.data.appointments[0].branchName,'Sucursal prueba');
     const detail=await request(`/api/admin/appointments/${id}`,{cookie:admin.cookie});
     assert.equal(detail.data.appointment.triage.answers.description,'Ficticio');
     assert.equal((await request(`/api/admin/appointments/${id}`,{cookie:admin.cookie,method:'PATCH',body:{estado:'Cancelada'}})).res.status,404);

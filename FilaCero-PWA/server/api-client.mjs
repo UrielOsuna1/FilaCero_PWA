@@ -60,7 +60,8 @@ export function normalizeAppointment(c, user = null, now = new Date()) {
 export function normalizeAdmin(c, now = new Date()) {
   return {
     id: c.id, folio: `FC-${String(c.id).slice(0, 8).toUpperCase()}`,
-    patientName: c.paciente, patientEmail: c.correo, branchName: c.sucursal,
+    patientName: c.paciente, patientEmail: c.correo,
+    branchId: c.sucursalId, branchName: c.sucursal ?? c.sucursalNombre,
     date: c.fecha, time: shortTime(c.hora),
     status: appointmentStatus(c.fecha, c.hora, c.estado ?? c.estadoRegistro, now),
     hasTriage: Boolean(c.tieneTriaje || c.triaje), triage: normalizeTriage(c.triaje)
