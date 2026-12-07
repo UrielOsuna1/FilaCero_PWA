@@ -193,12 +193,16 @@ function triagePage(id){
 }
 function admin(){
  const a=state.appointments;const today=localDay();const all=a.length;
+ const branchIds=new Set(state.branches.map(branch=>String(branch.id)));
  const selectedBranch=state.branches.find(branch=>String(branch.id)===state.adminBranch);
+ const branchNameKey=name=>String(name??'').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es-MX');
+ const selectedBranchName=branchNameKey(selectedBranch?.name);
  const filtered=a.filter(appointment=>{
   const matchesStatus=state.adminFilter==='Todas'||appointment.status===state.adminFilter;
-  const matchesBranch=state.adminBranch==='todas'||(appointment.branchId!=null
-   ? String(appointment.branchId)===state.adminBranch
-   : Boolean(selectedBranch)&&appointment.branchName?.trim()===selectedBranch.name.trim());
+  const branchId=String(appointment.branchId??'').trim();
+  const matchesBranch=state.adminBranch==='todas'||(branchIds.has(branchId)
+   ? branchId===state.adminBranch
+   : selectedBranchName!==''&&branchNameKey(appointment.branchName)===selectedBranchName);
   return matchesStatus&&matchesBranch;
  });
  const selectedSummary=a.find(x=>x.id===state.adminSelected);
