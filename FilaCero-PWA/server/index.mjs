@@ -59,7 +59,11 @@ async function requireUser(req, role) {
   if (user.role !== role) throw new ApiError('Tu cuenta no tiene permiso para realizar esta acción.',403);
   return {token,user};
 }
-const getMine = async ({token,user}) => (await upstream('/api/citas/mias',{token})).map(c=>normalizeAppointment(c,user));
+const getMine = async ({token,user}) => {
+  const list=await upstream('/api/citas/mias',{token});
+  const now=new Date();
+  return list.map(c=>normalizeAppointment(c,user,now));
+};
 async function api(req,res,url) {
   const m=req.method,p=url.pathname;
   if (p==='/api/health' && m==='GET') {
@@ -138,7 +142,8 @@ async function api(req,res,url) {
   if (p==='/api/admin/appointments' && m==='GET') {
     const {token}=await requireUser(req,'admin');
     const list=await upstream('/api/admin/citas',{token});
-    return json(res,200,{appointments:list.map(normalizeAdmin)});
+    const now=new Date();
+    return json(res,200,{appointments:list.map(c=>normalizeAdmin(c,now))});
   }
   const detail=/^\/api\/admin\/appointments\/([a-fA-F0-9-]{36})$/.exec(p);
   if (detail && m==='GET') {

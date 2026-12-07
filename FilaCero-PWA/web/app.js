@@ -194,7 +194,10 @@ function triagePage(id){
 function admin(){
  const a=state.appointments;const today=localDay();const all=a.length;
  const filtered=a.filter(x=>(state.adminFilter==='Todas'||x.status===state.adminFilter)&&(state.adminBranch==='todas'||x.branchId===state.adminBranch));
- const selected=state.adminDetails?.id===state.adminSelected?state.adminDetails:a.find(x=>x.id===state.adminSelected);
+ const selectedSummary=a.find(x=>x.id===state.adminSelected);
+ const selected=state.adminDetails?.id===state.adminSelected
+  ? {...state.adminDetails,status:selectedSummary?.status??state.adminDetails.status}
+  : selectedSummary;
  return `${heading('PANEL ADMINISTRATIVO','Consulta de citas','Visualiza horarios, estados y la información de triaje de los pacientes.',`<button class="btn btn-secondary" type="button" data-action="refresh">${icon('refresh',17)} Actualizar</button>`)}
  ${alert('Acceso de solo lectura: el administrador puede consultar los estados registrados en PostgreSQL, pero no agendar, editar ni cancelar citas.','info')}
  <div class="metric-grid admin-metrics"><div class="metric"><div class="metric-icon teal">${icon('calendar')}</div><small>Total de citas</small><strong>${all}</strong></div><div class="metric"><div class="metric-icon blue">${icon('clock')}</div><small>En proceso</small><strong>${a.filter(x=>x.status==='En proceso').length}</strong></div><div class="metric"><div class="metric-icon purple">${icon('check')}</div><small>Finalizadas</small><strong>${a.filter(x=>x.status==='Finalizada').length}</strong></div><div class="metric"><div class="metric-icon coral">${icon('x')}</div><small>Canceladas</small><strong>${a.filter(x=>x.status==='Cancelada').length}</strong></div></div>
@@ -242,26 +245,44 @@ const view =
  $('#app').innerHTML=shell(view);
  document.title=`${state.user.role==='admin'?'Administración':r==='agendar'?'Agendar cita':r==='citas'?'Mis citas':(r==='folio'||r.startsWith('folio/'))?'Consultar folio':'FilaCero'} · FilaCero`;
 }
-async function refresh(){
+let refreshVersion=0;
+let refreshingAppointments=false;
+async function refresh({background=false}={}){
  const user=state.user;
- if(!user||navigator.onLine===false)return;
+ if(!user||navigator.onLine===false||(background&&refreshingAppointments))return;
+ const version=++refreshVersion;
+ refreshingAppointments=true;
  let response;
  try{
   response=await api(user.role==='admin'?'/api/admin/appointments':'/api/appointments/mine',{signal:AbortSignal.timeout(15000)});
  }catch(err){
-  if(state.user===user&&user.role==='usuario'){
+  if(!background&&version===refreshVersion&&state.user===user&&user.role==='usuario'){
    appointmentsCurrent=false;
    if(route()==='citas')render();
   }
   throw err;
+ }finally{
+  if(version===refreshVersion)refreshingAppointments=false;
  }
- if(state.user===user){
+ if(version===refreshVersion&&state.user===user){
+  if(background&&appointmentsCurrent&&JSON.stringify(state.appointments)===JSON.stringify(response.appointments))return;
   state.appointments=response.appointments;
   appointmentsCurrent=true;
   saveFolios();
+  if(background&&!showsAppointments())return;
   render();
  }
 }
+function showsAppointments(){
+ const page=route();
+ return ['inicio','citas','admin','folio'].includes(page)||page.startsWith('folio/');
+}
+function refreshVisibleAppointments(){
+ if(!state.loading&&!state.busy&&document.visibilityState==='visible'&&showsAppointments())
+  void refresh({background:true}).catch(()=>{});
+}
+setInterval(refreshVisibleAppointments,15000);
+document.addEventListener('visibilitychange',refreshVisibleAppointments);
 async function loadSlots(){
  if(!state.branchId||!state.date)return;
  state.slotLoading=true;state.time='';render();

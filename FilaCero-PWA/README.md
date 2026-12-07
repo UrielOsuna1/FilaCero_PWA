@@ -45,8 +45,9 @@ servidor del mismo origen.
 El panel administrador es **solo lectura**. Para crear un administrador, primero registra
 una cuenta de usuario y cambia su rol desde pgAdmin, tal como indica el README de la API.
 No hay contraseña admin predeterminada. El triaje almacena respuestas, pero **no emite
-una clasificación médica automática**. Los estados `EnProceso` y `Finalizada` aparecen
-cuando los actualiza el sistema autorizado; la PWA no los simula.
+una clasificación médica automática**. La PWA muestra las citas como **En proceso**
+desde la hora agendada y como **Finalizada** 30 minutos después, según la hora de
+Sonora. El servidor de la PWA calcula estos estados al consultar las citas.
 
 **Importante:** La lista de sucursales proviene de la BD. Si está vacía, debes crear
 sucursales y horarios en PostgreSQL; para pruebas puedes ejecutar el archivo existente

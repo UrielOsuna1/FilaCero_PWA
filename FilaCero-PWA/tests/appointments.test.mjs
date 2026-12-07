@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AppointmentStore,SLOTS,validDate,statusOf,localNow} from '../server/appointments.mjs';
+import {normalizeAppointment,normalizeAdmin} from '../server/api-client.mjs';
+
+test('El adaptador de la API muestra el estado según la hora de Sonora',()=>{
+  const cita={id:'12345678',fecha:'2026-11-20',hora:'10:00:00',estadoRegistro:'Agendada'};
+  for(const [clock,expected] of [
+    ['16:59:59','Agendada'],
+    ['17:00:00','En proceso'],
+    ['17:29:59','En proceso'],
+    ['17:30:00','Finalizada']
+  ]){
+    const now=new Date(`2026-11-20T${clock}Z`);
+    assert.equal(normalizeAppointment(cita,null,now).status,expected);
+    assert.equal(normalizeAdmin({...cita,estado:'Agendada'},now).status,expected);
+  }
+  const now=new Date('2026-11-20T17:30:00Z');
+  assert.equal(normalizeAppointment({...cita,estadoRegistro:'Cancelada'},null,now).status,'Cancelada');
+  assert.equal(normalizeAdmin({...cita,estado:'EnProceso'},now).status,'Finalizada');
+});
 const user1={id:'p1',fullName:'Paciente Primero',email:'uno@demo.mx'};
 const user2={id:'p2',fullName:'Paciente Segundo',email:'dos@demo.mx'};
 const time=new Date('2026-11-20T16:00:00.000Z'); // 09:00 Hermosillo

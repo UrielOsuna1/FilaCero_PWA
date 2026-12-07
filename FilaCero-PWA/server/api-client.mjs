@@ -2,6 +2,8 @@
 // La base de datos se consulta ÚNICAMENTE desde .NET; este servidor no persiste pacientes.
 // En Railway usar API_BASE_URL del servicio; si no se define, usar la API publicada de FilaCero.
 // En desarrollo, el valor local del .env puede sustituir la dirección predeterminada.
+import {statusOf} from './appointments.mjs';
+
 export function apiBaseUrl(value = process.env.API_BASE_URL || (
   process.env.NODE_ENV === 'production'
     ? 'https://filacero-api-production.up.railway.app'
@@ -40,21 +42,27 @@ export function normalizeTriage(t) {
 }
 
 export const shortTime = value => String(value || '').slice(0, 5);
-export function normalizeAppointment(c, user = null) {
+function appointmentStatus(date, time, status, now) {
+  if (status === 'EnProceso') status = 'En proceso';
+  if (status !== 'Agendada' && status !== 'En proceso') return status;
+  return statusOf({date, time: shortTime(time), status}, now);
+}
+
+export function normalizeAppointment(c, user = null, now = new Date()) {
   return {
     id: c.id, folio: `FC-${String(c.id).slice(0, 8).toUpperCase()}`,
     userId: user?.id || null, patientName: user?.fullName || '', patientEmail: user?.email || '',
     branchId: c.sucursalId, branchName: c.sucursalNombre, date: c.fecha,
-    time: shortTime(c.hora), status: c.estadoRegistro === 'EnProceso' ? 'En proceso' : c.estadoRegistro,
+    time: shortTime(c.hora), status: appointmentStatus(c.fecha, c.hora, c.estadoRegistro, now),
     createdAt: c.creadaEn, triage: normalizeTriage(c.triaje)
   };
 }
-export function normalizeAdmin(c) {
+export function normalizeAdmin(c, now = new Date()) {
   return {
     id: c.id, folio: `FC-${String(c.id).slice(0, 8).toUpperCase()}`,
     patientName: c.paciente, patientEmail: c.correo, branchName: c.sucursal,
     date: c.fecha, time: shortTime(c.hora),
-    status: (c.estado ?? c.estadoRegistro) === 'EnProceso' ? 'En proceso' : (c.estado ?? c.estadoRegistro),
+    status: appointmentStatus(c.fecha, c.hora, c.estado ?? c.estadoRegistro, now),
     hasTriage: Boolean(c.tieneTriaje || c.triaje), triage: normalizeTriage(c.triaje)
   };
 }
