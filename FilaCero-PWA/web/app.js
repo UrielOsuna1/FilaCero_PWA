@@ -218,10 +218,27 @@ function admin(){
 }
 function nearby(){
  const p=state.places;
- return `${heading('EXPLORAR UNIDADES','Clínicas cerca de ti','Encuentra clínicas y hospitales reales en tu zona usando Google Maps.')}
- <div class="panel nearby-panel"><div class="nearby-top"><div class="nearby-icon">${icon('pin',32)}</div><div><h2>Buscar en mi ubicación</h2><p>Solo solicitamos acceso a tu ubicación cuando presionas el botón. Tu ubicación no se guarda.</p></div><button class="btn btn-primary" type="button" data-action="nearby" ${state.placesBusy?'disabled':''}>${state.placesBusy?'Buscando…':'Ver clínicas cercanas'} ${icon('search',16)}</button></div>
- ${p?`${p.enabled?`<div class="place-list">${p.places.length?p.places.map(x=>`<a href="${esc(googleUrl(x.mapsUrl))}" target="_blank" rel="noopener noreferrer" class="place"><span>${icon('cross',20)}</span><div><strong>${esc(x.name)}</strong><small>${esc(x.address)}</small></div>${icon('external',18)}</a>`).join(''):'<p class="muted">Google no encontró clínicas para ese radio. Puedes ampliar la búsqueda en Maps.</p>'}</div>`:alert('No se configuró una clave de Google Places API. Puedes abrir directamente los resultados reales en Google Maps; al configurar la clave, también se mostrarán aquí.','warning')}<a class="btn btn-secondary" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(p.mapsUrl))}">Abrir resultados en Google Maps ${icon('external',16)}</a>`:`<div class="nearby-placeholder">${icon('pin',26)}<p>Presiona <strong>Ver clínicas cercanas</strong> para solicitar tu ubicación y buscar establecimientos reales.</p></div><a class="btn btn-secondary" href="https://www.google.com/maps/search/?api=1&amp;query=cl%C3%ADnicas%20m%C3%A9dicas" target="_blank" rel="noopener noreferrer">Buscar en Google Maps sin dar mi ubicación ${icon('external',16)}</a>`}
- </div>${alert('Las clínicas de Google Maps son establecimientos externos y no son sucursales reservables de esta demostración. Las reservas solo se realizan en Centro, Norte o Sur (ficticias).','info')}`;
+ const mapsUrl=p?.mapsUrl||'https://www.google.com/maps/search/?api=1&query=cl%C3%ADnicas%20m%C3%A9dicas';
+ const results=p?.enabled
+  ? `<div class="place-list">${p.places.length?p.places.map(place=>`
+    <div>
+     <a href="${esc(googleUrl(place.mapsUrl))}" target="_blank" rel="noopener noreferrer" class="place">
+      <span>${icon('cross',20)}</span><div><strong>${esc(place.name)}</strong><small>${esc(place.address)}</small></div>${icon('external',18)}
+     </a>
+     ${(place.attributions??[]).filter(item=>item.provider).map(({provider,providerUri})=>{
+      const url=URL.parse(providerUri??'');
+      const source=url?.protocol==='https:'
+       ? `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(provider)}</a>`
+       : esc(provider);
+      return `<small class="muted">${source}</small>`;
+     }).join(' ')}
+    </div>`).join(''):'<p class="muted">Google Maps no encontr? cl?nicas m?dicas en un radio de 5 km.</p>'}
+    <p class="muted">Google Maps</p></div>`
+  : p ? alert(p.error||'La b?squeda dentro de FilaCero a?n no est? configurada. Puedes buscar en Google Maps.','warning') : '';
+ return `${heading('CL?NICAS CERCANAS','Encuentra atenci?n cerca de ti','Busca cl?nicas m?dicas y consultorios en un radio de 5 km.')}
+ <div class="panel nearby-panel"><div class="nearby-top"><div class="nearby-icon">${icon('pin',32)}</div><div><h2>Buscar en mi ubicaci?n</h2><p>Con tu permiso, enviamos tu ubicaci?n a Google Maps para realizar la b?squeda.</p></div><button class="btn btn-primary" type="button" data-action="nearby" ${state.placesBusy?'disabled':''}>${state.placesBusy?'Buscando?':'Ver cl?nicas cercanas'} ${icon('search',16)}</button></div>
+ ${results}<a class="btn btn-secondary" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(mapsUrl))}">${p?'Abrir resultados en Google Maps':'Buscar directamente en Google Maps'} ${icon('external',16)}</a>
+ </div>`;
 }
 function googleUrl(url){try{const u=new URL(url);return u.protocol==='https:'&&(u.hostname==='www.google.com'||u.hostname==='maps.google.com')?u.href:'https://www.google.com/maps/search/?api=1&query=cl%C3%ADnicas';}catch{return 'https://www.google.com/maps/search/?api=1&query=cl%C3%ADnicas';}}
 function render(){
@@ -384,7 +401,7 @@ async function lookupNearby(){
  if(!navigator.geolocation){e('Tu navegador no permite usar la ubicación. Puedes abrir Google Maps directamente.');return;}
  state.placesBusy=true;render();
  navigator.geolocation.getCurrentPosition(async ({coords})=>{
-   try{state.places=await api(`/api/places/nearby?lat=${encodeURIComponent(coords.latitude)}&lng=${encodeURIComponent(coords.longitude)}`);}catch(err){e(err.message);state.places={enabled:false,places:[],mapsUrl:'https://www.google.com/maps/search/?api=1&query=cl%C3%ADnicas%20m%C3%A9dicas'};}
+   try{state.places=await api(`/api/places/nearby?lat=${encodeURIComponent(coords.latitude)}&lng=${encodeURIComponent(coords.longitude)}`);}catch(err){e(err.message);state.places={enabled:false,error:err.message};}
    finally{state.placesBusy=false;render();}
  },()=>{state.placesBusy=false;render();e('No se autorizó la ubicación. Puedes buscar clínicas directamente en Google Maps.');},{enableHighAccuracy:false,timeout:10000,maximumAge:120000});
 }

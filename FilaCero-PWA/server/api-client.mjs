@@ -85,6 +85,47 @@ export function mapsSearch(lat, lng) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`clínicas médicas cerca de ${lat},${lng}`)}`;
 }
 
+const CLINIC_TYPES = ['medical_clinic', 'doctor'];
+export async function searchNearbyClinics(lat, lng, {apiKey, request = fetch}) {
+  const mapsUrl = mapsSearch(lat, lng);
+  if (!apiKey) return {enabled: false, places: [], mapsUrl};
+
+  const radiusMeters = 5000;
+  let data;
+  try {
+    const response = await request('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.googleMapsUri,places.types,places.attributions'
+      },
+      body: JSON.stringify({
+        includedTypes: CLINIC_TYPES,
+        excludedTypes: ['veterinary_care'],
+        rankPreference: 'DISTANCE',
+        maxResultCount: 15,
+        languageCode: 'es',
+        regionCode: 'MX',
+        locationRestriction: {circle: {center: {latitude: lat, longitude: lng}, radius: radiusMeters}}
+      })
+    });
+    if (!response.ok) throw new Error('Google Places devolvió un error.');
+    data = await response.json();
+  } catch {
+    throw new ApiError('Google Maps no pudo completar la búsqueda. Intenta de nuevo en unos minutos.', 502);
+  }
+  const places = (data.places ?? [])
+    .filter(place => place.types?.some(type => CLINIC_TYPES.includes(type)) && !place.types.includes('veterinary_care'))
+    .map(place => ({
+      id: place.id, name: place.displayName?.text || 'Clínica médica',
+      address: place.formattedAddress || '', mapsUrl: place.googleMapsUri || mapsUrl,
+      attributions: place.attributions ?? []
+    }));
+  return {enabled: true, places, mapsUrl, radiusMeters};
+}
+
 export function createApiClient(baseUrl = apiBaseUrl()) {
   return async function request(endpoint, {method = 'GET', body, token} = {}) {
     let response;

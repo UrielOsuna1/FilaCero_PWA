@@ -40,7 +40,11 @@ servidor del mismo origen.
 | Cancelar cita | `PATCH /api/citas/{id}/cancelar` | `citas` |
 | Completar/actualizar triaje | `PUT /api/citas/{id}/triaje` | `triajes` |
 | Panel administrativo | `GET /api/admin/citas`, `GET /api/admin/citas/{id}` | `citas`, `usuarios`, `triajes` |
-| Clínicas cercanas (opcional) | `GET /api/clinicas/cercanas` | Servicio externo Google Places |
+| Clínicas cercanas (opcional) | `GET /api/places/nearby` de la PWA | Google Places API (New) |
+
+Para activar el listado de clínicas dentro de la PWA, configura `GOOGLE_PLACES_API_KEY`
+en el `.env` local o en las variables del servicio de la PWA en Railway. Usa una clave de
+servidor restringida a Places API (New), con facturación activa en Google Cloud.
 
 El panel administrador es **solo lectura**. Para crear un administrador, primero registra
 una cuenta de usuario y cambia su rol desde pgAdmin, tal como indica el README de la API.

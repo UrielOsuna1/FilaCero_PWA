@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {cookieValue} from './auth.mjs';
 import {createApiClient, ApiError, normalizeUser, normalizeAppointment, normalizeAdmin,
-  shortTime, toTriageRequest, mapsSearch, normalizeTriage, apiBaseUrl} from './api-client.mjs';
+  shortTime, toTriageRequest, searchNearbyClinics, normalizeTriage, apiBaseUrl} from './api-client.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web');
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -152,21 +152,13 @@ async function api(req,res,url) {
     return json(res,200,{appointment:normalizeAdmin(data)});
   }
   if (p==='/api/places/nearby' && m==='GET') {
-    const {token}=await requireUser(req,'usuario');
-    const lat=Number(url.searchParams.get('lat')),lng=Number(url.searchParams.get('lng'));
-    if (!url.searchParams.has('lat')||!url.searchParams.has('lng')||!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)
+    await requireUser(req,'usuario');
+    const latitude=url.searchParams.get('lat')?.trim(),longitude=url.searchParams.get('lng')?.trim();
+    const lat=Number(latitude),lng=Number(longitude);
+    if (!latitude||!longitude||!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)
       throw new ApiError('Se requiere una ubicación válida.',422);
     if (limited(req,'places',12)) throw new ApiError('Demasiadas búsquedas. Intenta más tarde.',429);
-    const mapsUrl=mapsSearch(lat,lng);
-    try {
-      const data=await upstream(`/api/clinicas/cercanas?lat=${lat}&lng=${lng}`,{token});
-      return json(res,200,{enabled:true,places:(data?.places||[]).map(s=>({
-        id:s.id,name:s.displayName?.text||'Clínica',address:s.formattedAddress||'',mapsUrl:s.googleMapsUri||mapsUrl
-      })),mapsUrl});
-    } catch (err) {
-      if (err.status===503) return json(res,200,{enabled:false,places:[],mapsUrl});
-      throw err;
-    }
+    return json(res,200,await searchNearbyClinics(lat,lng,{apiKey:process.env.GOOGLE_PLACES_API_KEY?.trim()}));
   }
   return error(res,404,'Ruta no encontrada.');
 }

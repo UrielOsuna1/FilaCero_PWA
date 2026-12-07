@@ -28,6 +28,7 @@ PostgreSQL existente de la API
    |---|---|
    | `API_BASE_URL` | `https://filacero-api-production.up.railway.app` |
    | `NODE_ENV` | `production` |
+   | `GOOGLE_PLACES_API_KEY` | Clave de servidor de Google Cloud con Places API (New) habilitada y facturación activa |
 
    No agregues `/api` al final de `API_BASE_URL`; los endpoints se agregan automáticamente. La PWA ya usa esa API por defecto en producción, pero configurar la variable en Railway facilita cambiarla luego.
 

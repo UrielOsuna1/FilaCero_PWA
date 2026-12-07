@@ -92,16 +92,13 @@ function mockDotnetApi() {
       c.triaje={...body,nivel:null,color:null,titulo:null,mensaje:null,revisado:false};
       return send(res,200,{mensaje:'Triaje registrado'});
     }
-    if(p==='/api/clinicas/cercanas'){
-      if(deny('usuario'))return;return send(res,503,{mensaje:'Google Places no configurado'});
-    }
     return send(res,404,{mensaje:'Ruta no encontrada'});
   });
   return server;
 }
 async function boot(port,apiPort){
   const child=spawn(process.execPath,['server/index.mjs'],{cwd:new URL('..',import.meta.url),
-    env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:String(port),API_BASE_URL:`http://127.0.0.1:${apiPort}`},stdio:'ignore'});
+    env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:String(port),API_BASE_URL:`http://127.0.0.1:${apiPort}`,GOOGLE_PLACES_API_KEY:''},stdio:'ignore'});
   for(let i=0;i<100;i++){
     if(child.exitCode!=null)throw new Error('La PWA se cerró.');
     try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok)return child;}catch{}
