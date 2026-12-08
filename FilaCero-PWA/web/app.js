@@ -344,11 +344,14 @@ async function sendRegistration(){
   return;
  }
  state.busy=true;
- const {data,attempted}=registration;
+ const {data:{fullName,email,password,phone},attempted}=registration;
+ const data={fullName,email,password,...(phone?{phone}:{})};
  saveRegistration({...registration,attempted:true});
  if(route()==='registro')render();
  const post=(path,body)=>api(path,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
  try {
+  if (![fullName,email,password].every(value=>typeof value==='string'&&value.trim()))
+   throw Object.assign(new Error('Completa el nombre, el correo y la contraseña para registrarte.'),{status:422});
   let result;
   try { result=await post('/api/auth/register',data); }
   catch(err){
@@ -373,7 +376,9 @@ async function sendRegistration(){
  }
 }
 async function logout(){await api('/api/auth/logout',{method:'POST',body:'{}'});setSessionProfile(null);state.appointments=[];state.places=null;state.adminSelected=null;state.adminDetails=null;state.mobileMenu=false;location.hash='#/login';render();toast('Sesión cerrada.');}
-async function book(){if(!state.time)return;
+async function book(){
+ if(!state.branchId||!state.date||!state.time){e('Selecciona una sucursal, una fecha y un horario.');return;}
+ if(!$('#booking-date').reportValidity())return;
  const result=await api('/api/appointments',{method:'POST',body:JSON.stringify({branchId:state.branchId,date:state.date,time:state.time})});
  saveFolios([result.appointment,...folioAppointments().filter(a=>a.id!==result.appointment.id)]);
  state.appointments.unshift(result.appointment);state.time='';location.hash='#/citas';render();toast(`¡Cita ${result.appointment.folio} confirmada!`);
@@ -390,7 +395,10 @@ async function cancelAppointment(id){
 async function submitTriage(form){
  const v=new FormData(form),id=form.dataset.id;
  const payload=Object.fromEntries(QUESTIONS.map(([key])=>[key,v.has(key)]));
- payload.systolic=v.get('systolic')||null;payload.diastolic=v.get('diastolic')||null;payload.description=v.get('description')||'';
+ for(const key of ['systolic','diastolic','description']){
+  const value=v.get(key)?.trim();
+  if(value)payload[key]=value;
+ }
  const result=await api(`/api/appointments/${id}/triage`,{method:'POST',body:JSON.stringify(payload)});
  state.appointments=state.appointments.map(a=>a.id===id?result.appointment:a);
  saveFolios(folioAppointments().map(a=>a.id===id?result.appointment:a));
@@ -401,7 +409,11 @@ async function lookupNearby(){
  if(!navigator.geolocation){e('Tu navegador no permite usar la ubicación. Puedes abrir Google Maps directamente.');return;}
  state.placesBusy=true;render();
  navigator.geolocation.getCurrentPosition(async ({coords})=>{
-   try{state.places=await api(`/api/places/nearby?lat=${encodeURIComponent(coords.latitude)}&lng=${encodeURIComponent(coords.longitude)}`);}catch(err){e(err.message);state.places={enabled:false,error:err.message};}
+   try{
+    if(!Number.isFinite(coords?.latitude)||!Number.isFinite(coords?.longitude))
+     throw new Error('No se pudo obtener una ubicación válida.');
+    state.places=await api(`/api/places/nearby?lat=${encodeURIComponent(coords.latitude)}&lng=${encodeURIComponent(coords.longitude)}`);
+   }catch(err){e(err.message);state.places={enabled:false,error:err.message};}
    finally{state.placesBusy=false;render();}
  },()=>{state.placesBusy=false;render();e('No se autorizó la ubicación. Puedes buscar clínicas directamente en Google Maps.');},{enableHighAccuracy:false,timeout:10000,maximumAge:120000});
 }

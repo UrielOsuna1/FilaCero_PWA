@@ -1,15 +1,15 @@
 import {randomBytes, randomUUID, scryptSync, timingSafeEqual} from 'node:crypto';
 
-export function validateAccount(data = {}) {
-  const fullName = String(data.fullName ?? '').trim().replace(/\s+/g, ' ');
-  const email = String(data.email ?? '').trim().toLowerCase();
-  const password = String(data.password ?? '');
-  const phone = String(data.phone ?? '').replace(/[\s()-]/g, '');
+export function validateAccount(data) {
+  const fullName = typeof data?.fullName === 'string' ? data.fullName.trim().replace(/\s+/g, ' ') : '';
+  const email = typeof data?.email === 'string' ? data.email.trim().toLowerCase() : '';
+  const password = typeof data?.password === 'string' ? data.password : '';
+  const phone = typeof data?.phone === 'string' ? data.phone.replace(/[\s()-]/g, '') : '';
   const errors = {};
   if (!/^[\p{L} '.-]{5,100}$/u.test(fullName) || fullName.split(' ').length < 2) errors.fullName = 'Escribe tu nombre y apellido.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) errors.email = 'Escribe un correo electrónico válido.';
   if (password.length < 8 || password.length > 128) errors.password = 'La contraseña debe tener entre 8 y 128 caracteres.';
-  if (phone && !/^\d{10}$/.test(phone)) errors.phone = 'Usa un teléfono de 10 dígitos o deja el campo vacío.';
+  if (data?.phone != null && (typeof data.phone !== 'string' || (data.phone.trim() && !/^\d{10}$/.test(phone)))) errors.phone = 'Usa un teléfono de 10 dígitos o deja el campo vacío.';
   return {valid: Object.keys(errors).length === 0, errors, value:{fullName,email,password,phone}};
 }
 export function hashPassword(password) {

@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {cookieValue} from './auth.mjs';
+import {validateAccount} from './accounts.mjs';
+import {validDate} from './appointments.mjs';
 import {createApiClient, ApiError, normalizeUser, normalizeAppointment, normalizeAdmin,
   shortTime, toTriageRequest, searchNearbyClinics, normalizeTriage, apiBaseUrl} from './api-client.mjs';
 
@@ -44,8 +46,16 @@ async function bodyJson(req) {
     if (size>16000) throw new ApiError('Solicitud demasiado grande.',413);
     chunks.push(chunk);
   }
-  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+  let data;
+  try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
   catch{throw new ApiError('Envía un JSON válido.',400);}
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    throw new ApiError('Envía un objeto JSON con los datos del formulario.',400);
+  return data;
+}
+function validateFields(fields) {
+  const message=Object.values(fields)[0];
+  if (message) throw new ApiError(message,422,fields);
 }
 const cookie = token => `fc_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7200${IS_PROD?'; Secure':''}`;
 const expiredCookie = () => `fc_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${IS_PROD?'; Secure':''}`;
@@ -74,16 +84,23 @@ async function api(req,res,url) {
   if (p==='/api/auth/register' && m==='POST') {
     if (limited(req,'register',7)) throw new ApiError('Demasiados intentos. Intenta más tarde.',429);
     const d=await bodyJson(req);
-    const credentials={correo:String(d.email||'').trim(),contrasena:d.password};
-    await upstream('/api/auth/registro',{method:'POST',body:{nombreCompleto:d.fullName,correo:credentials.correo,
-      telefono:d.phone||null,contrasena:credentials.contrasena}});
+    const {errors,value}=validateAccount(d);
+    validateFields(errors);
+    const credentials={correo:value.email,contrasena:value.password};
+    await upstream('/api/auth/registro',{method:'POST',body:{nombreCompleto:value.fullName,
+      ...credentials,...(value.phone?{telefono:value.phone}:{})}});
     const auth=await upstream('/api/auth/login',{method:'POST',body:credentials});
     return json(res,201,{user:normalizeUser(auth.usuario)},{'Set-Cookie':cookie(auth.token)});
   }
   if (p==='/api/auth/login' && m==='POST') {
     if (limited(req,'login',12)) throw new ApiError('Demasiados intentos de inicio de sesión.',429);
     const d=await bodyJson(req);
-    const auth=await upstream('/api/auth/login',{method:'POST',body:{correo:d.email,contrasena:d.password}});
+    const email=typeof d.email==='string'?d.email.trim():'';
+    const fields={};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fields.email='Escribe un correo electrónico válido.';
+    if (typeof d.password!=='string'||!d.password.trim()) fields.password='Escribe tu contraseña.';
+    validateFields(fields);
+    const auth=await upstream('/api/auth/login',{method:'POST',body:{correo:email,contrasena:d.password}});
     return json(res,200,{user:normalizeUser(auth.usuario)},{'Set-Cookie':cookie(auth.token)});
   }
   if (p==='/api/auth/logout' && m==='POST') return json(res,200,{ok:true},{'Set-Cookie':expiredCookie()});
@@ -102,8 +119,8 @@ async function api(req,res,url) {
   }
   if (p==='/api/slots' && m==='GET') {
     const {token}=await requireUser(req,'usuario');
-    const branchId=url.searchParams.get('branchId'),date=url.searchParams.get('date');
-    if (!branchId||!/^\d{4}-\d{2}-\d{2}$/.test(date||'')) throw new ApiError('Selecciona una sucursal y fecha válidas.',422);
+    const branchId=url.searchParams.get('branchId')?.trim(),date=url.searchParams.get('date');
+    if (!branchId||!validDate(date)) throw new ApiError('Selecciona una sucursal y fecha válidas.',422);
     const data=await upstream(`/api/sucursales/${encodeURIComponent(branchId)}/disponibilidad?fecha=${encodeURIComponent(date)}`,{token});
     const slots=(data.horarios||[]).map(time=>({time:shortTime(time),available:true}));
     return json(res,200,{branchId,date,slots});
@@ -112,8 +129,14 @@ async function api(req,res,url) {
     const access=await requireUser(req,'usuario');
     if (limited(req,'appointments',25)) throw new ApiError('Demasiadas solicitudes de cita.',429);
     const d=await bodyJson(req);
+    const branchId=typeof d.branchId==='string'?d.branchId.trim():'';
+    const fields={};
+    if (!branchId) fields.branchId='Selecciona una sucursal.';
+    if (typeof d.date!=='string'||!validDate(d.date)) fields.date='Selecciona una fecha válida dentro de los próximos 30 días.';
+    if (typeof d.time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(d.time)) fields.time='Selecciona un horario válido.';
+    validateFields(fields);
     const created=await upstream('/api/citas',{method:'POST',token:access.token,
-      body:{sucursalId:d.branchId,fecha:d.date,hora:d.time}});
+      body:{sucursalId:branchId,fecha:d.date,hora:d.time}});
     const mine=await getMine(access);
     const appointment=mine.find(a=>a.id===created.id);
     if (!appointment) throw new ApiError('La cita se guardó, pero no se pudo recuperar. Actualiza Mis citas.',502);

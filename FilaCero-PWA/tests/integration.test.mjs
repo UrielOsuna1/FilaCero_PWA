@@ -28,6 +28,7 @@ function mockDotnetApi() {
     const user=token.startsWith('token:')?users.get(token.slice(6)):null;
     const chunks=[];for await(const part of req)chunks.push(part);
     const body=chunks.length?JSON.parse(Buffer.concat(chunks).toString()):{};
+    if (Object.values(body).includes(null)) return send(res,400,{mensaje:'El adaptador envió un campo nulo.'});
     const deny=role=>!user? (send(res,401,{mensaje:'No autorizado'}),true)
       : user.rol!==role?(send(res,403,{mensaje:'Sin permisos'}),true):false;
     if(p==='/api/salud/bd')return send(res,200,{baseDatos:'FilaCeroDB'});
@@ -112,8 +113,8 @@ test('PWA enlazada: roles, persistencia remota de citas/triaje, horario liberado
   let child;
   const url=`http://127.0.0.1:${port}`;
   const request=async(p,{cookie,method='GET',body}={})=>{
-    const res=await fetch(url+p,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(cookie?{cookie}:{})},
-      body:body?JSON.stringify(body):undefined});
+    const res=await fetch(url+p,{method,headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(cookie?{cookie}:{})},
+      body:body===undefined?undefined:JSON.stringify(body)});
     return {res,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
   };
   try{
@@ -122,7 +123,14 @@ test('PWA enlazada: roles, persistencia remota de citas/triaje, horario liberado
     assert.equal((await request('/api/health')).data.database,'FilaCeroDB');
     assert.equal((await request('/api/admin/appointments')).res.status,401);
     assert.equal((await request('/api/branches')).data.branches[0].id,'demo-centro');
-    const reg=await request('/api/auth/register',{method:'POST',body:{fullName:'Paciente de prueba',email:'paciente@test.demo',password:'ClavePaciente1!',phone:'6441234567'}});
+    assert.equal((await request('/api/auth/register',{method:'POST',body:null})).res.status,400);
+    const invalidReg=await request('/api/auth/register',{method:'POST',body:{fullName:null,email:null,password:null}});
+    assert.equal(invalidReg.res.status,422);
+    assert.deepEqual(Object.keys(invalidReg.data.fields),['fullName','email','password']);
+    const invalidLogin=await request('/api/auth/login',{method:'POST',body:{email:null,password:null}});
+    assert.equal(invalidLogin.res.status,422);
+    assert.deepEqual(Object.keys(invalidLogin.data.fields),['email','password']);
+    const reg=await request('/api/auth/register',{method:'POST',body:{fullName:'Paciente de prueba',email:'paciente@test.demo',password:'ClavePaciente1!',phone:null}});
     assert.equal(reg.res.status,201);assert.equal(reg.data.user.role,'usuario');
     assert.match(reg.cookie,/^fc_token=/);assert.match(reg.res.headers.get('set-cookie'),/HttpOnly/);
     const userCookie=reg.cookie;
@@ -132,9 +140,18 @@ test('PWA enlazada: roles, persistencia remota de citas/triaje, horario liberado
     assert.equal(admin.data.user.role,'admin');assert.equal((await request('/api/appointments/mine',{cookie:admin.cookie})).res.status,403);
     const open=await request(`/api/slots?branchId=demo-centro&date=${date}`,{cookie:userCookie});
     assert.deepEqual(open.data.slots,[{time:'11:00',available:true}]);
+    const invalidBooking=await request('/api/appointments',{cookie:userCookie,method:'POST',body:{branchId:null,date:null,time:null}});
+    assert.equal(invalidBooking.res.status,422);
+    assert.deepEqual(Object.keys(invalidBooking.data.fields),['branchId','date','time']);
     const booked=await request('/api/appointments',{cookie:userCookie,method:'POST',body:{branchId:'demo-centro',date,time:'11:00'}});
     assert.equal(booked.res.status,201);assert.equal(booked.data.appointment.status,'Agendada');
     const id=booked.data.appointment.id;
+    const invalidTriage=await request(`/api/appointments/${id}/triage`,{cookie:userCookie,method:'POST',body:{fever:null,systolic:'abc',diastolic:300.5}});
+    assert.equal(invalidTriage.res.status,422);
+    assert.deepEqual(Object.keys(invalidTriage.data.fields),['fever','systolic','diastolic']);
+    const optionalTriage=await request(`/api/appointments/${id}/triage`,{cookie:userCookie,method:'POST',body:{fever:false,systolic:null,diastolic:'',description:null}});
+    assert.equal(optionalTriage.res.status,200);
+    assert.equal(optionalTriage.data.appointment.triage.answers.fever,false);
     assert.equal((await request(`/api/slots?branchId=demo-centro&date=${date}`,{cookie:userCookie})).data.slots.length,0);
     const tr=await request(`/api/appointments/${id}/triage`,{cookie:userCookie,method:'POST',body:{fever:true,systolic:120,diastolic:80,description:'Ficticio'}});
     assert.equal(tr.res.status,200);assert.equal(tr.data.appointment.triage.answers.fever,true);

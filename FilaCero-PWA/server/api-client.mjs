@@ -68,18 +68,32 @@ export function normalizeAdmin(c, now = new Date()) {
   };
 }
 export function toTriageRequest(body) {
-  const optionalInt = val => val === '' || val == null ? null : Number(val);
-  return {
-    dolorPecho: body.chestPain === true,
-    dificultadRespiratoria: body.breathingDifficulty === true,
-    inconsciente: body.unconscious === true,
-    fiebre: body.fever === true,
-    dolorIntenso: body.severePain === true,
-    mareo: body.dizziness === true,
-    presionSistolica: optionalInt(body.systolic),
-    presionDiastolica: optionalInt(body.diastolic),
-    descripcion: body.description || ''
+  const fields = {}, request = {};
+  const symptoms = {
+    chestPain: 'dolorPecho', breathingDifficulty: 'dificultadRespiratoria',
+    unconscious: 'inconsciente', fever: 'fiebre', severePain: 'dolorIntenso', dizziness: 'mareo'
   };
+  for (const [field, key] of Object.entries(symptoms)) {
+    const value = body[field];
+    if (value !== undefined && typeof value !== 'boolean') fields[field] = 'Selecciona una respuesta válida.';
+    request[key] = value === true;
+  }
+  for (const [field, key] of [['systolic','presionSistolica'], ['diastolic','presionDiastolica']]) {
+    const value = typeof body[field] === 'string' ? body[field].trim() : body[field];
+    if (value == null || value === '') continue;
+    const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+    if (!Number.isInteger(number) || number < 40 || number > 300)
+      fields[field] = 'Escribe un número entero entre 40 y 300.';
+    else request[key] = number;
+  }
+  if (body.description != null) {
+    if (typeof body.description !== 'string' || body.description.length > 400)
+      fields.description = 'Escribe una descripción de hasta 400 caracteres.';
+    else if (body.description.trim()) request.descripcion = body.description.trim();
+  }
+  const message = Object.values(fields)[0];
+  if (message) throw new ApiError(message, 422, fields);
+  return request;
 }
 export function mapsSearch(lat, lng) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`clínicas médicas cerca de ${lat},${lng}`)}`;
